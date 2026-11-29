@@ -31,7 +31,7 @@ from pathlib import Path
 
 
 from .lndict import lnDict  # per permettere di definitre il type di context_vars
-from .system.signal_handler import start_signal_handler
+# from .system.signal_handler import start_signal_handler
 
 
 @dataclass(frozen=False)
@@ -187,9 +187,9 @@ class lnContext:
         else:
             return top_dir
 
-    def to_dict(self) -> dict[str, any]:
+    def to_dict(self) -> dict[str, object]:
         """Converte l'oggetto in un dizionario."""
-        result: dict[str, any] = {}
+        result: dict[str, object] = {}
         for key, value in self.__dict__.items():
             # if not key.startswith("_") and key not in ["colors", "project_root"]:
             if not key.startswith("_") and key not in ["colors"]:
@@ -206,8 +206,7 @@ class lnContext:
     ###################################################################
     def read_yaml_configuration(self,
                                 config_file_name: str,
-                                # logger: object,
-                                bootstrap_key: str|None=None,
+                                bootstrap_main_key: str|None,
                                 log_action: int=0,
                             ) -> lnDict:
         """
@@ -223,15 +222,19 @@ class lnContext:
         myYaml=get_yamlEngine(logger=self.logger)
 
         # --- read bootstrap variables
-        # if bootstrap_key:
-        myYaml.bootstrap(config_file_name, main_key=bootstrap_key, log_action=log_action)
+        if bootstrap_main_key:
+            bootstrap_node = lnDict(myYaml.bootstrap(config_file_name, bootstrap_main_key=bootstrap_main_key, log_action=log_action))
+            self.logger.info("Bootstrap variables:\n%s", bootstrap_node, log_it=log_action)
+        else:
+            myYaml.set_bootstrapped(True)
+            bootstrap_node = {}
 
         # --- read configuration data
         config_data=myYaml.load(config_file_name)
 
         # --- remove bootstrap section
-        if bootstrap_key and isinstance(config_data, dict):
-            _bootstrat=config_data.pop(bootstrap_key)
+        if bootstrap_main_key and isinstance(config_data, dict):
+            _bootstrap=config_data.pop(bootstrap_main_key, None)
 
         # --- remove bootstrap section
         myYaml.save_yaml(filepath=self.temp_dir / Path(config_file_name).stem, indent=4, log_action=log_action)

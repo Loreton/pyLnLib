@@ -124,11 +124,19 @@ class YamlEngine:
 
         self.search_path = self._unique_paths( search_path or [] )
 
-        self.keypath_separator = "#"
+        self.include_keypath_separator = "#"
         self.project_env_vars: dict[str, str] = {}
         self.main_config_file: Path | None = None
-        self.bootstrapped = False
+        self._bootstrapped = False
         self.data: object = {}
+
+
+    @property
+    def bootstrapped(self) -> bool:
+        return self._bootstrapped
+
+    def set_bootstrapped(self, value: bool):
+        self._bootstrapped = value
 
     # --------------------------------------------------
     # Utility
@@ -275,7 +283,7 @@ class YamlEngine:
         if not isinstance(project_env_vars, dict):
             raise TypeError(f"project_env_vars must be a mapping" )
 
-        self.project_env_vars = {}
+        # self.project_env_vars = {}
         pending_vars = {} # conterrà tutte le variabili non risolte al primo passaggio, da risolvere in un secondo passaggio
 
         # ----------------------------------------------------------
@@ -369,17 +377,24 @@ class YamlEngine:
     # Bootstrap
     # --------------------------------------------------
     # @timing_logger
-    def bootstrap(self, filename: str, main_key: str|None, log_action: int=0) -> None:
+    def bootstrap(self, filename: str, bootstrap_main_key: str, log_action: int=0) -> dict[str, str]:
         """
         Legge main_key dal file principale e configura l'engine.
-
+        cone le variabili presenti in questa sezione.
         Non costruisce il resto del documento YAML:
         questo permette di avere tag personalizzati nel documento
         senza doverli interpretare durante il bootstrap.
+
+        Ricerca:
+            - projects_env_vars
+            - include_keypath_sep
+            - top_dir
         """
+        if not bootstrap_main_key or not isinstance(bootstrap_main_key, str):
+            raise ValueError("bootstrap_main_key must be a non-empty string")
 
         config_file = self._resolve_file(filename)
-        self.logger.info("Bootstrapping YAML engine: %s - main_key: %s", config_file, main_key)
+        self.logger.info("Bootstrapping YAML engine: %s - bootstrap_main_key: %s", config_file, bootstrap_main_key)
         content = config_file.read_text(encoding="utf-8")
         loader = yaml.SafeLoader(content)
 
@@ -391,73 +406,74 @@ class YamlEngine:
             if not isinstance(root, yaml.MappingNode):
                 raise TypeError("Main YAML document must be a mapping")
 
-            main_vars_node = None
-            if not main_key:
-                for key_node, value_node in root.value:
-                    if ( isinstance(key_node, yaml.ScalarNode) and key_node.value == main_key):
-                        main_vars_node = value_node
-                        break
+            bootstrap_data = None
+            for key_node, value_node in root.value:
+                if ( isinstance(key_node, yaml.ScalarNode) and key_node.value == bootstrap_main_key):
+                    bootstrap_data = value_node
+                    break
 
-            if main_vars_node is None:
-                project_main_vars = {}
+            if bootstrap_data is None:
+                bootstrap_node = {}
             else:
-                # Costruisce soltanto il nodo main_vars come dict
-                project_main_vars = loader.construct_object(main_vars_node, deep=True, )
+                # Costruisce soltanto il nodo bootstrap come dict
+                bootstrap_node = loader.construct_object(bootstrap_data, deep=True, )
 
         finally:
             loader.dispose()
 
-        if not isinstance(project_main_vars, dict):
-            raise TypeError("main_vars must be a YAML mapping")
+        if not isinstance(bootstrap_node, dict):
+            raise TypeError("bootstrap_node must be a YAML mapping")
+
+        # ----------------------------------------------
+        # - include_keypath_sep
+        # ----------------------------------------------
+        include_keypath_sep = bootstrap_node.get("include_keypath_sep", "#")
+        if not isinstance(include_keypath_sep, str) or not include_keypath_sep:
+            raise ValueError(f"{bootstrap_main_key}.include_keypath_sep must be a non-empty string" )
+
+        self.include_keypath_separator = include_keypath_sep
 
 
         # ----------------------------------------------
-        # project_env_vars
+        # - search_path
         # ----------------------------------------------
-        # _pending_vars = self._load_project_vars(main_vars=project_main_vars)
+        search_paths = bootstrap_node.get("search_path", [])
+        if not isinstance(search_paths, list):
+            raise TypeError(f"{bootstrap_main_key}.search_path must be a list")
 
-
-        # ----------------------------------------------
-        # keypath_separator
-        # ----------------------------------------------
-        separator = project_main_vars.get("keypath_separator", "#")
-        if not isinstance(separator, str) or not separator:
-            raise ValueError(f"{main_key}.keypath_separator must be a non-empty string" )
-
-        self.keypath_separator = separator
-
-
-        # ----------------------------------------------
-        # search_path
-        # ----------------------------------------------
-        config_paths = project_main_vars.get("search_path", [])
-        if not isinstance(config_paths, list):
-            raise TypeError(f"{main_key}.search_path must be a list")
-
-        # Il percorso del file principale è sempre disponibile.
+        # inseriamo percorso del file principale
         paths = [config_file.parent]
-        for item in config_paths:
+        # poi quelli che troviamo definiti in config_file
+        for item in search_paths:
             if not isinstance(item, str):
                 raise TypeError("search_path entries must be strings")
 
             path = self._expand_path(item)
-            if not path.is_absolute():
-                path = config_file.parent / path
+            if path.is_absolute():
+                paths.append(path)
+            else:
+                paths.append(config_file.parent / path)
 
-            paths.append(path)
 
         # Combined: conserva i percorsi del costruttore.
-        paths.extend(path for path in self.search_path)
-        self.search_path = self._unique_paths(paths)
+        # paths.extend(path for path in self.search_path)
+        # self.search_path = self._unique_paths(paths)
         self.main_config_file = config_file
-        self.bootstrapped = True
+        self._bootstrapped = True
+        
+        
+        self.project_env_vars = bootstrap_node.get("project_env_vars", {})
+        if not isinstance(self.project_env_vars, dict):
+            raise TypeError(f"{bootstrap_main_key}.project_env_vars must be a mapping") 
 
-        self.logger.info("YAML engine configured: separator=%r, search paths=%d, env vars=%d",
-                            self.keypath_separator,
-                            len(self.search_path),
-                            len(self.project_env_vars),
+        self.logger.info("YAML engine configured:\nseparator%r,\nenv vars:%s",
+                            self.include_keypath_separator,
+                            # self.search_path,
+                            self.project_env_vars,
                             log_it=log_action,
                         )
+
+        return bootstrap_node
 
     # --------------------------------------------------
     # Keypath
@@ -479,10 +495,10 @@ class YamlEngine:
     # Load
     # --------------------------------------------------
     def load(self, filename_with_pointer: str, *, _parent: Path | None = None, _stack: tuple[Path, ...] = (), ) -> object:
-        if not self.bootstrapped:
+        if not self._bootstrapped:
             raise RuntimeError( "YamlEngine is not bootstrapped. " "Call bootstrap() before load()." )
 
-        target_file, separator, keypath = ( filename_with_pointer.partition(self.keypath_separator) )
+        target_file, separator, keypath = ( filename_with_pointer.partition(self.include_keypath_separator) )
         keypath = keypath if separator else None
         filename = self._resolve_file(target_file, parent=_parent)
 
