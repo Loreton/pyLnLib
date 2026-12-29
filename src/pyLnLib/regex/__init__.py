@@ -15,6 +15,7 @@ if __INIT__PY__DEBUG:
 
 # from .ln_regex import replace, and_search, or_search, search_term, mergeOccurrencies
 from . import ln_regex
+from . import ln_regex_new_202612 as ln_regex_new
 # Definisci cosa esportare quando si fa "from pyLnLib.regex import *"
 # ruff: noqa: RUF022 - `__all__` is not sorted help: Apply an isort-style sorting to `__all__`
 __all__ = [
@@ -24,6 +25,7 @@ __all__ = [
     # 'replace',
     # 'search_term',
     'ln_regex',
+    'ln_regex_new',
 ]
 
 if __INIT__PY__DEBUG:

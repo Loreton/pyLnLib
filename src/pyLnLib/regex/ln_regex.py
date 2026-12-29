@@ -26,7 +26,7 @@ logger = get_logger()
 
 
 @dataclass(frozen=True)
-class RegexItemsDataClass():
+class RegexItemsDataClass:
     # - source_data sarà riempito solo per il primo item dell'occurrencies
     # - perché l'originale potrebbessere stato normalizzato
     source_data: str

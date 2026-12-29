@@ -85,7 +85,7 @@ from .system.signal_handler import signalHandler, start_signal_handler
 from .system.timing import timing_base, timing_logger
 
 # regex
-from .regex import ln_regex
+from .regex import ln_regex, ln_regex_new
 
 # sqlite
 from .sqlite.SQLite_Class_LnNew import Table, Database
@@ -127,6 +127,7 @@ __all__ = [
 
     # regex
     "ln_regex",
+    "ln_regex_new",
     # "and_search",
     # "mergeOccurrencies",
     # "or_search",
