@@ -5,6 +5,7 @@
 # ruff: noqa: I001 - Import block is un-sorted or un-formatted
 # ruff: noqa: C401 - Unnecessary generator (rewrite as a set comprehension) help: Rewrite as a set comprehension (Ruff C401)
 # ruff: noqa: 113 - Use `enumerate()` for index variable `index` in `for` loop (Ruff SIM113)
+# ruff: noqa: E402 - Module level import not at top of file
 #
 
 from __future__ import annotations
@@ -12,10 +13,10 @@ from __future__ import annotations
 import sys; sys.dont_write_bytecode = True
 
 import re
-import time
-from _collections_abc import Callable
+# import time
+# from _collections_abc import Callable
 
-from dataclasses import dataclass, asdict
+# from dataclasses import dataclass, asdict
 from typing import TypedDict
 
 from pyLnLib.logger import get_logger
@@ -25,30 +26,30 @@ from pyLnLib.lndict import lnDict
 logger = get_logger()
 
 
-@dataclass(frozen=True)
-class RegexItemsDataClass:
-    # - source_data sarà riempito solo per il primo item dell'occurrencies
-    # - perché l'originale potrebbessere stato normalizzato
-    source_data: str
-    index: list[int] # contiene gli indici delle occurrencies. Se più di uno vuol dire che include altri context poi disabilitati
-    ignore_case: bool
-
-    matched_string: str
-    matched_string_length: int
-
-    start: int
-    end: int
-
-    context_string: str
-    context_start: int
-    context_end: int
-    context_length: int # intesa come parte prima/dopo di start/end
-
-    valid: bool
-
-    def to_dict(self) -> dict[str, object]:
-        """Converte l'oggetto in un dizionario."""
-        return asdict(self)
+# @dataclass(frozen=True)
+# class RegexItemsDataClass:
+#     # - source_data sarà riempito solo per il primo item dell'occurrencies
+#     # - perché l'originale potrebbessere stato normalizzato
+#     source_data: str
+#     index: list[int] # contiene gli indici delle occurrencies. Se più di uno vuol dire che include altri context poi disabilitati
+#     ignore_case: bool
+#
+#     matched_string: str
+#     matched_string_length: int
+#
+#     start: int
+#     end: int
+#
+#     context_string: str
+#     context_start: int
+#     context_end: int
+#     context_length: int # intesa come parte prima/dopo di start/end
+#
+#     valid: bool
+#
+#     def to_dict(self) -> dict[str, object]:
+#         """Converte l'oggetto in un dizionario."""
+#         return asdict(self)
 
 
 class RegexItemsDict(TypedDict, total=False):
@@ -61,15 +62,16 @@ class RegexItemsDict(TypedDict, total=False):
     matched_string: str
     matched_string_length: int
 
-    start: int
-    end: int
+    matching_start: int # riferito a source_data
+    matching_end: int # riferito a source_data
 
-    context_string: str
+    # context_string: str
     context_start: int
     context_end: int
     context_length: int # intesa come parte prima/dopo di start/end
-
-    valid: bool
+    collapsed_matched_strings: list[str] # riempito durante il merge a contenere tutte quelle accorpate
+#
+    ignore_on_print: bool
 
 
     # def to_dict(self) -> dict[str, object]:
@@ -93,15 +95,18 @@ def _escape_terms(terms: list[str], boundary: bool) -> list[str]:
 
 
 
-
-def mergeOccurrencies(occurrencies_list: list[RegexItemsDict]) -> list[RegexItemsDict]:
+# =============================================================
+#  partiamo dall'assunto che sia già stato fatto il sort delle occurrencies
+#   occurrencies è per comodità una list[lnDict]
+# =============================================================
+def mergeOccurrencies(occurrencies: list[RegexItemsDict]) -> list[RegexItemsDict]:
     """ provvede a fare un merge, sorted, dei context trovati
         se trova due contesti che si sopvarppongono, provvede
         ad allargare quello più idoneo
     """
-    n_occurrencies = len(occurrencies_list)
+    n_occurrencies = len(occurrencies)
     if n_occurrencies <= 1:
-        return occurrencies_list
+        return occurrencies
 
 
     ''' esempio:
@@ -114,11 +119,10 @@ def mergeOccurrencies(occurrencies_list: list[RegexItemsDict]) -> list[RegexItem
         _range=list(range(1, n_occurrencies, 1))  # start=1, stop=max (escluso), step=1
     '''
 
-    _range=list(range(1, n_occurrencies, 1))  # start=1, stop=max (escluso), step=1  [1,2,3,...,n]
-    for index in _range:
-        # print(f"{index  = }")
-        curr = lnDict(occurrencies_list[index])
-        prev = lnDict(occurrencies_list[index-1])
+    # _range=list(range(1, n_occurrencies, 1))  # start=1, stop=max (escluso), step=1  [1,2,3,...,n]
+    # for index in _range:
+    #     curr = occurrencies[index]
+    #     prev = occurrencies[index-1]
 
         # ----------------------------------------------------
         # Se ci troviamo nelle condizioni che seguono allora
@@ -128,13 +132,45 @@ def mergeOccurrencies(occurrencies_list: list[RegexItemsDict]) -> list[RegexItem
         # curr      !---------!            # (non credo che possa capitare...))
         # curr      !-----------------!
         # ----------------------------------------------------
-        if prev.context_start <= curr.context_start <= prev.context_end: # se current rientra nel precedente context
-            prev.valid = False
-            curr.index.extend(prev.index)  # estendiamo l'indice di curr con quello di prev
-            curr.context_start = prev.context_start  # allarghiamo il contesto attuale
-            curr.context_end = max(curr.context_end, prev.context_end)
+        # if prev.context_start <= curr.context_start <= prev.context_end: # se current rientra nel precedente context
+        #     prev.ignore_on_print = False
+        #     curr.index.extend(prev.index)  # estendiamo l'indice di curr con quello di prev
+        #     curr.context_start = prev.context_start  # allarghiamo il contesto attuale
+        #     curr.context_end = max(curr.context_end, prev.context_end)
 
-    return occurrencies_list
+
+
+
+
+    # devo fare in modo di allargare sempre il contesto del next e rendere invalido il primo
+    # ----------------------------------------------------
+    # Se ci troviamo nelle condizioni che seguono allora
+    # si allargheranno i context_start context_end di next per ospitare
+    # gli spazi di curr e flagghiamo curr come ignore_on_print
+    # curr !-----------------!
+    # next      !---------!            # (caso di una word interna ad un altra... "in" "tannino"))
+    # next      !-----------------!
+    # ----------------------------------------------------
+    _range=list(range(0, n_occurrencies-1, 1))  # start=1, stop=max (escluso), step=1  [1,2,3,...,n]
+    for index in _range:
+        curr = occurrencies[index]
+        next = occurrencies[index+1]
+        next.ignore_on_print = False
+        curr.ignore_on_print = False
+        if curr.context_start <= next.context_start <= curr.context_end: # se next rientra nel current context
+            curr.ignore_on_print = True
+            next.context_start = curr.context_start  # allarghiamo il next context_start
+            next.context_end = max(curr.context_end, next.context_end) # allarghiamo il next context_end
+            next.collapsed_matched_strings.extend(curr.collapsed_matched_strings)
+            next.index.extend(curr.index)  # estendiamo l'indice di curr con quello di next
+        elif (curr.context_start <= next.context_start) and (next.context_end <= curr.context_end): # se next rientra nel current context
+            curr.ignore_on_print = True
+            next.context_start = curr.context_start  # allarghiamo il next context_start
+            next.context_end = curr.context_end # allarghiamo il next context_end
+            next.collapsed_matched_strings.extend(curr.collapsed_matched_strings)
+            next.index.extend(curr.index)  # estendiamo l'indice di curr con quello di next
+
+    return occurrencies
 
 
 
@@ -151,26 +187,23 @@ def _processPattern(p, source_data: str,
         context_length={context_length}
         ignore_case={ignore_case}"""))
 
-    occurrencies: list[lnDict] = []
+    occurrencies: list[RegexItemsDict] = []
 
     matches = [ (m.start(), m.end(), m.group()) for m in p.finditer(source_data) ]
     index: int=0
     for start, end, matched_string in matches:
-
-        matched_string_length = len(matched_string)
-        context_strt = max(0, start - context_length)
-        context_end = min(len(source_data), end + context_length)
         occurrence: RegexItemsDict = {
             "index": [index],
             "matched_string": matched_string,
-            "start": start,
-            "end": end,
-            "valid": True,
+            "matched_string_length": len(matched_string),
+            "matching_start": start,
+            "matching_end": end,
+            # "valid": True,
             "ignore_case": ignore_case,
             "context_length": context_length,
-            "context_start": context_strt,
-            "context_end": context_end,
-            "matched_string_length": matched_string_length,
+            "context_start": max(0, start - context_length),
+            "context_end": min(len(source_data), end + context_length),
+            "collapsed_matched_strings": [matched_string],
         }
 
         occurrencies.append(lnDict(occurrence))
@@ -379,7 +412,7 @@ def and_search(source_data: str,
                 ignore_case: bool = True,
                 any_order: bool = True,
                 context_length: int = 0,
-                boundary: bool=True) -> list[RegexItemsDict]:
+                boundary: bool=False) -> list[RegexItemsDict]:
     """
     Cerca tutte le parole/string nel testo devono seistere.
     """
@@ -429,23 +462,38 @@ def and_search(source_data: str,
                                             ignore_case=ignore_case,
                                         )
 
+#
+#     if len(occurrencies_list) > 0:
+#         # -facciamo il sort per context_start
+#         # occurrencies = sorted(occurrencies_list, key=lambda x: x["context_start"], reverse=False)
+#         from operator import itemgetter
+#         occurrencies = sorted(occurrencies_list, key=itemgetter("matching_start"), reverse=False) # più veloce
+#
+#         # - ins eriamo nella prima occurrency il source_data
+#         occurrencies[0]["source_data"] = source_data  # - il text sorgente lo trovo nella prima occurrency.
+#     else:
+#         occurrencies = []
+#
+#     return occurrencies
 
+    sorted_occurrencies = sort_occurrencies(occurrencies_list, source_data)
+
+    return sorted_occurrencies
+
+
+def sort_occurrencies(occurrencies_list: list[RegexItemsDict], source_data: str):
     if len(occurrencies_list) > 0:
-        # -facciamo il sort per context_start
+        # -facciamo il sort per matching_start
         # occurrencies = sorted(occurrencies_list, key=lambda x: x["context_start"], reverse=False)
         from operator import itemgetter
-        occurrencies = sorted(occurrencies_list, key=itemgetter("context_start"), reverse=False) # più veloce
+        sorted_occurrencies = sorted(occurrencies_list, key=itemgetter("matching_start"), reverse=False) # più veloce
 
         # - ins eriamo nella prima occurrency il source_data
-        occurrencies[0]["source_data"] = source_data  # - il text sorgente lo trovo nella prima occurrency.
+        sorted_occurrencies[0]["source_data"] = source_data  # - il text sorgente lo trovo nella prima occurrency.
     else:
-        occurrencies = []
+        sorted_occurrencies = []
 
-    return occurrencies
-
-
-
-
+    return sorted_occurrencies
 
 # =============================================================
 # viene effettuatlo il search per ogni word
@@ -456,7 +504,7 @@ def or_search(source_data: str,
                 normalize_text: bool = True,
                 ignore_case: bool = True,
                 context_length: int = 200,
-                boundary: bool=True,
+                boundary: bool=False,
                 force_log: bool = False) -> list[RegexItemsDict]:
     """
     Cerca tutte le parole/string nel testo devono seistere.
@@ -469,6 +517,7 @@ def or_search(source_data: str,
         context_length={context_length}
         boundary={boundary}
         """), force_log=force_log)
+
 
     # facciamolo solo una volta
     if normalize_text:
@@ -492,18 +541,19 @@ def or_search(source_data: str,
         occurrencies_list.extend(result)
 
 
-    if len(occurrencies_list) > 0:
-        # -facciamo il sort per context_start
-        # occurrencies = sorted(occurrencies_list, key=lambda x: x["context_start"], reverse=False)
-        from operator import itemgetter
-        occurrencies = sorted(occurrencies_list, key=itemgetter("context_start"), reverse=False) # più veloce
+    sorted_occurrencies = sort_occurrencies(occurrencies_list, source_data)
+#     if len(occurrencies_list) > 0:
+#         # -facciamo il sort per context_start
+#         # occurrencies = sorted(occurrencies_list, key=lambda x: x["context_start"], reverse=False)
+#         from operator import itemgetter
+#         occurrencies = sorted(occurrencies_list, key=itemgetter("context_start"), reverse=False) # più veloce
+#
+#         # - inseriamo nella prima occurrency il source_data
+#         occurrencies[0]["source_data"] = source_data  # - il text sorgente lo trovo nella prima occurrency.
+#     else:
+#         occurrencies = []
 
-        # - inseriamo nella prima occurrency il source_data
-        occurrencies[0]["source_data"] = source_data  # - il text sorgente lo trovo nella prima occurrency.
-    else:
-        occurrencies = []
-
-    return occurrencies
+    return sorted_occurrencies
 
 
 
