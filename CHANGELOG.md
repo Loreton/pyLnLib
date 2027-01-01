@@ -1,3 +1,10 @@
+## [0.1.61] - 2027-01-01
+
+## Other
+
+- ln_regex - (Release 0.1.61) (pylnlib_commit=e368bc2)
+- update
+
 ## [0.1.61] - 2026-12-31
 
 ## Other
